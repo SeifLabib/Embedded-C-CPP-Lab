@@ -7,22 +7,24 @@
 static unsigned int passed = 0;
 static unsigned int failed = 0;
 
-
 // Define a macro that checks every single function implementation
 // The macro is better than assert() because it allows us to continue testing even if one test fails
 // and it also provides a more detailed output of which test failed and on which line
-#define CHECK(condition)                             \
-    do {                                             \
-        if (condition) {                             \
-            ++passed;                                \
-            printf("[PASS] %s\n", #condition);       \
-        } else {                                     \
-            ++failed;                                \
-            printf("[FAIL] %s (line %d)\n",           \
-                   #condition, __LINE__);            \
-        }                                            \
+#define CHECK(condition)                       \
+    do                                         \
+    {                                          \
+        if (condition)                         \
+        {                                      \
+            ++passed;                          \
+            printf("[PASS] %s\n", #condition); \
+        }                                      \
+        else                                   \
+        {                                      \
+            ++failed;                          \
+            printf("[FAIL] %s (line %d)\n",    \
+                   #condition, __LINE__);      \
+        }                                      \
     } while (0)
-
 
 static void test_memset()
 {
@@ -60,8 +62,7 @@ static void test_memcpy()
     printf("\n--- Testing memcpy ---\n");
 
     const unsigned char source[8] = {
-        0, 1, 2, 3, 128, 255, 6, 7
-    };
+        0, 1, 2, 3, 128, 255, 6, 7};
 
     unsigned char actual[8] = {};
     unsigned char expected[8] = {};
@@ -231,4 +232,3 @@ void run_memory_tests()
     printf("Failed:      %u\n", failed);
     printf("==============================\n");
 }
-

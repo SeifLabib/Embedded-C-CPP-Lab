@@ -7,22 +7,23 @@
 // This is necessary because C++ uses name mangling, necessary for function overloading, which can cause linkage issues when calling C functions from C++ code.
 
 #ifdef __cplusplus
-extern "C" {
+extern "C"
+{
 #endif
 
-void *lab_memset(void *dest, int value, size_t n);
+    void *lab_memset(void *dest, int value, size_t n);
 
-void *lab_memcpy(void *dest, const void *src, size_t n);
+    void *lab_memcpy(void *dest, const void *src, size_t n);
 
-void *lab_memmove(void *dest, const void *src, size_t n);
+    void *lab_memmove(void *dest, const void *src, size_t n);
 
-int lab_memcmp(const void *ptr1, const void *ptr2, size_t n);
+    int lab_memcmp(const void *ptr1, const void *ptr2, size_t n);
 
-size_t lab_strlen(const char *str);
+    size_t lab_strlen(const char *str);
 
-char *lab_strcpy(char *dest, const char *src);
+    char *lab_strcpy(char *dest, const char *src);
 
-int lab_strcmp(const char *str1, const char *str2);
+    int lab_strcmp(const char *str1, const char *str2);
 
 #ifdef __cplusplus
 }
