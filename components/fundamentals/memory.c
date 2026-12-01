@@ -3,19 +3,28 @@
 
 void *lab_memset(void *dest, int value, size_t n)
 {
+    unsigned char *d = (unsigned char *)dest;
+
     for (size_t i = 0; i < n; i++)
     {
-        ((unsigned char *)dest)[i] = (unsigned char)value;
+        d[i] = (unsigned char)value;
     }
     return dest;
 }
 
 void *lab_memcpy(void *dest, const void *src, size_t n)
 {
+    // Although in C, explicit casts from void * are optional, in C++ they are required.
+    // C supports implicit conversions between void * and pointers to other object types.
+    // Still I will use explicit casts
+    unsigned char *d = (unsigned char *)dest;
+    const unsigned char *s = (const unsigned char *)src;
+
     for (size_t i = 0; i < n; i++)
     {
-        ((unsigned char *)dest)[i] = ((unsigned char *)src)[i];
+        d[i] = s[i];
     }
+
     return dest;
 }
 
@@ -28,20 +37,32 @@ void *lab_memmove(void *dest, const void *src, size_t n)
     unsigned char *d = (unsigned char *)dest;
     const unsigned char *s = (const unsigned char *)src;
 
-    if ((uintptr_t)d < (uintptr_t)s)
+    if (d == s || n == 0)
     {
-        for (size_t i = 0; i < n; i++)
-        {
-            d[i] = s[i];
-        }
+        return dest;
     }
-    else
+
+    uintptr_t d_addr = (uintptr_t)d;
+    uintptr_t s_addr = (uintptr_t)s;
+
+    // d_addr - s_addr to avoid any potential overflow when adding n to s_addr.
+    if (d_addr > s_addr && d_addr - s_addr < n)
     {
+        // Overlapping regions: copy backwards
         for (size_t i = n; i > 0; i--)
         {
             d[i - 1] = s[i - 1];
         }
     }
+    else
+    {
+        // Forward copying is safe
+        for (size_t i = 0; i < n; i++)
+        {
+            d[i] = s[i];
+        }
+    }
+
     return dest;
 }
 
@@ -85,6 +106,7 @@ char *lab_strcpy(char *dest, const char *src)
 int lab_strcmp(const char *str1, const char *str2)
 {
     size_t i = 0;
+    // str2[i] != '\0' is redundant because if str1[i] != str2[i], the loop will exit anyway.
     while (str1[i] != '\0' && str2[i] != '\0' && str1[i] == str2[i])
     {
         i++;

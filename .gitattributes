@@ -1,0 +1,17 @@
+# C source files
+*.c    linguist-language=C linguist-detectable=true
+
+# C++ source files
+*.cpp  linguist-language=C++ linguist-detectable=true
+*.cc   linguist-language=C++ linguist-detectable=true
+*.cxx  linguist-language=C++ linguist-detectable=true
+
+# Header files
+*.h    linguist-detectable=true
+*.hpp  linguist-language=C++ linguist-detectable=true
+*.hh   linguist-language=C++ linguist-detectable=true
+*.hxx  linguist-language=C++ linguist-detectable=true
+
+# C++ template implementation files
+*.ipp  linguist-language=C++ linguist-detectable=true
+*.tpp  linguist-language=C++ linguist-detectable=true
