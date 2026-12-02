@@ -107,7 +107,7 @@ int lab_strcmp(const char *str1, const char *str2)
 {
     size_t i = 0;
     // str2[i] != '\0' is redundant because if str1[i] != str2[i], the loop will exit anyway.
-    while (str1[i] != '\0' && str2[i] != '\0' && str1[i] == str2[i])
+    while (str1[i] != '\0' && str1[i] == str2[i])
     {
         i++;
     }
