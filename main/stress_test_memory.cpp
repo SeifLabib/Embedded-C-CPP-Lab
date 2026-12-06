@@ -19,8 +19,6 @@ static std::mt19937 rng(SEED);
 
 using MemcpyFn = void *(*)(void *, const void *, size_t);
 
-
-
 static void fill_random(unsigned char *buffer, size_t n)
 {
     for (size_t i = 0; i < n; i++)
@@ -402,10 +400,7 @@ void run_memory_stress_tests()
     bool memset_passed = stress_memset();
 
     std::printf("\nOverall result: %s\n",
-                (memcpy_passed && memmove_passed && memcmp_exhaustive_passed
-                    && memcpy_ptr_passed && memcpy_word_passed && memcpy_unrolled_byte_passed
-                    && memcpy_unrolled_word_passed && memcpy_simd_passed && memcmp_exhaustive_passed
-                    && memcmp_passed && memcmp_adversarial_passed && memset_passed)
+                (memcpy_passed && memmove_passed && memcmp_exhaustive_passed && memcpy_ptr_passed && memcpy_word_passed && memcpy_unrolled_byte_passed && memcpy_unrolled_word_passed && memcpy_simd_passed && memcmp_exhaustive_passed && memcmp_passed && memcmp_adversarial_passed && memset_passed)
                     ? "PASS"
                     : "FAIL");
 
@@ -419,9 +414,7 @@ void run_memory_stress_tests()
     bool memcpy_hybrid_passed = stress_memcpy_exhaustive(lab_memcpy_hybrid);
 
     std::printf("\nOverall result for memcpy exhaustive tests: %s\n",
-                (memcpy_passed && memcpy_ptr_passed && memcpy_word_passed
-                    && memcpy_unrolled_byte_passed && memcpy_unrolled_word_passed
-                    && memcpy_simd_passed && memcpy_simd_unrolled_passed && memcpy_hybrid_passed)
+                (memcpy_passed && memcpy_ptr_passed && memcpy_word_passed && memcpy_unrolled_byte_passed && memcpy_unrolled_word_passed && memcpy_simd_passed && memcpy_simd_unrolled_passed && memcpy_hybrid_passed)
                     ? "PASS"
                     : "FAIL");
 
