@@ -17,6 +17,10 @@ static constexpr uint32_t SEED = 42;
 // Pseudo-random function generator returning a 32-bit number, seed for reproducibility
 static std::mt19937 rng(SEED);
 
+using MemcpyFn = void *(*)(void *, const void *, size_t);
+
+
+
 static void fill_random(unsigned char *buffer, size_t n)
 {
     for (size_t i = 0; i < n; i++)
@@ -26,7 +30,7 @@ static void fill_random(unsigned char *buffer, size_t n)
     }
 }
 
-static bool stress_memcpy()
+static bool stress_memcpy(MemcpyFn memcpy_fn)
 {
     alignas(16) static unsigned char source[BUFFER_CAPACITY];
     alignas(16) static unsigned char actual[BUFFER_CAPACITY];
@@ -56,7 +60,7 @@ static bool stress_memcpy()
         std::memcpy(source_before, source, BUFFER_CAPACITY);
         std::memcpy(expected, actual, BUFFER_CAPACITY);
 
-        void *result = lab_memcpy(
+        void *result = memcpy_fn(
             actual + dst_offset,
             source + src_offset,
             n);
@@ -83,6 +87,56 @@ static bool stress_memcpy()
     std::printf(
         "[PASS] memcpy: %zu iterations\n",
         NUM_ITERATIONS);
+
+    return true;
+}
+
+static bool stress_memcpy_exhaustive(MemcpyFn memcpy_fn)
+{
+    for (size_t src_offset = 0; src_offset < 16; src_offset++)
+    {
+        for (size_t dst_offset = 0; dst_offset < 16; dst_offset++)
+        {
+            for (size_t n = 0; n <= 64; n++)
+            {
+                alignas(16) unsigned char source[96];
+                alignas(16) unsigned char actual[96];
+                alignas(16) unsigned char expected[96];
+
+                fill_random(source, sizeof(source));
+                fill_random(actual, sizeof(actual));
+
+                for (size_t i = 0; i < n; i++)
+                {
+                    actual[dst_offset + i] = source[src_offset + i] ^ 0xFF;
+                }
+
+                std::memcpy(expected, actual, sizeof(actual));
+
+                void *result = memcpy_fn(
+                    actual + dst_offset,
+                    source + src_offset,
+                    n);
+
+                std::memcpy(
+                    expected + dst_offset,
+                    source + src_offset,
+                    n);
+
+                if (
+                    std::memcmp(actual, expected, sizeof(actual)) != 0 ||
+                    result != actual + dst_offset)
+                {
+                    std::printf(
+                        "[FAIL] %s: src_offset=%zu, "
+                        "dst_offset=%zu, n=%zu\n",
+                        __FUNCTION__, src_offset, dst_offset, n);
+
+                    return false;
+                }
+            }
+        }
+    }
 
     return true;
 }
@@ -335,7 +389,12 @@ void run_memory_stress_tests()
     std::printf("     MEMORY STRESS TESTS\n");
     std::printf("==============================\n");
 
-    bool memcpy_passed = stress_memcpy();
+    bool memcpy_passed = stress_memcpy(lab_memcpy);
+    bool memcpy_ptr_passed = stress_memcpy(lab_memcpy_ptr);
+    bool memcpy_word_passed = stress_memcpy(lab_memcpy_word);
+    bool memcpy_unrolled_byte_passed = stress_memcpy(lab_memcpy_unrolled_byte);
+    bool memcpy_unrolled_word_passed = stress_memcpy(lab_memcpy_unrolled_word);
+    bool memcpy_simd_passed = stress_memcpy(lab_memcpy_simd);
     bool memmove_passed = stress_memmove();
     bool memcmp_exhaustive_passed = stress_memcmp_exhaustive();
     bool memcmp_passed = stress_memcmp();
@@ -343,7 +402,26 @@ void run_memory_stress_tests()
     bool memset_passed = stress_memset();
 
     std::printf("\nOverall result: %s\n",
-                (memcpy_passed && memmove_passed && memcmp_exhaustive_passed && memcmp_passed && memcmp_adversarial_passed && memset_passed)
+                (memcpy_passed && memmove_passed && memcmp_exhaustive_passed
+                    && memcpy_ptr_passed && memcpy_word_passed && memcpy_unrolled_byte_passed
+                    && memcpy_unrolled_word_passed && memcpy_simd_passed && memcmp_exhaustive_passed
+                    && memcmp_passed && memcmp_adversarial_passed && memset_passed)
+                    ? "PASS"
+                    : "FAIL");
+
+    memcpy_passed = stress_memcpy_exhaustive(lab_memcpy);
+    memcpy_ptr_passed = stress_memcpy_exhaustive(lab_memcpy_ptr);
+    memcpy_word_passed = stress_memcpy_exhaustive(lab_memcpy_word);
+    memcpy_unrolled_byte_passed = stress_memcpy_exhaustive(lab_memcpy_unrolled_byte);
+    memcpy_unrolled_word_passed = stress_memcpy_exhaustive(lab_memcpy_unrolled_word);
+    memcpy_simd_passed = stress_memcpy_exhaustive(lab_memcpy_simd);
+    bool memcpy_simd_unrolled_passed = stress_memcpy_exhaustive(lab_memcpy_simd_unrolled);
+    bool memcpy_hybrid_passed = stress_memcpy_exhaustive(lab_memcpy_hybrid);
+
+    std::printf("\nOverall result for memcpy exhaustive tests: %s\n",
+                (memcpy_passed && memcpy_ptr_passed && memcpy_word_passed
+                    && memcpy_unrolled_byte_passed && memcpy_unrolled_word_passed
+                    && memcpy_simd_passed && memcpy_simd_unrolled_passed && memcpy_hybrid_passed)
                     ? "PASS"
                     : "FAIL");
 
