@@ -136,6 +136,7 @@ extern "C"
      * @note Uses the single-register SIMD kernel.
      * @note The 16-byte threshold determines SIMD eligibility,
      *       not necessarily the optimal performance crossover.
+     * @note Might be a good idea to replace the single-register SIMD kernel with the unrolled version for larger buffers.
      *
      * @warning Memory-region compatibility is not checked at runtime.
      * @warning Intended for use in normal task context, not ISRs.
