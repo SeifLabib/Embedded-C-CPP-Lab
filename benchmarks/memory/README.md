@@ -1,52 +1,80 @@
 # Memory benchmark — from C to RISC-V assembly
 
-This experiment is part of the Embedded C/C++ Lab. The goal is to understand how a simple memory-copy function behaves on a real embedded processor, why the standard library is faster, and what can be done to close the gap.
+This experiment is part of the Embedded C/C++ Lab. It starts with a simple byte-by-byte implementation of `memcpy` and follows it all the way to hardware-accelerated memory copying on an ESP32-P4. The objective is not to replace a mature standard library everywhere, but to understand why different implementations behave differently on a real processor.
 
-The starting point is deliberately simple: a byte-by-byte implementation of `memcpy` written in C. Rather than optimizing it immediately, I first established correctness, measured its performance, and inspected the generated RISC-V assembly. This makes it possible to connect changes in the source code to changes in the instructions executed by the processor.
+The exercise combines C implementations, C++ test and benchmark infrastructure, compiler-generated RISC-V disassembly, handwritten Espressif PIE assembly and reproducible performance measurements. Correctness comes before optimization: the developer reports that the final variants pass the expanded exhaustive and stress tests (see [testing methodology](../../docs/fundamentals/memory_testing.md)).
+
+> **Final implementation results:** the four benchmark exports contain the complete variant set and identical input grids.
+
+## Key results
+
+- **532,480 exhaustive test executions passed** across eight custom memory-copy implementations and four compiler optimization levels.
+- **29.30× speedup** over the original byte-by-byte implementation for aligned 4096-byte copies at `-O2`.
+- **3.81× speedup** over the standard library's `memcpy` for aligned 4096-byte copies at `-O2`.
+- **0.171 cycles per byte** using unrolled 128-bit SIMD instructions.
+- **2.11 GB/s effective copy throughput** for aligned 4096-byte warm-buffer copies at the configured 360 MHz CPU frequency.
+- **100% mutation detection rate** for the 11 selected intentional defects in the original memory and string implementations.
+
+| Implementation | Median cycles | Cycles/byte | Speedup vs. standard | Symbol bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Indexed byte | 20520.38 | 5.0099 | 0.13× | 24 |
+| Pointer byte | 20520.38 | 5.0099 | 0.13× | 24 |
+| Word | 5163.05 | 1.2605 | 0.52× | 170 |
+| Unrolled byte | 12316.34 | 3.0069 | 0.22× | 90 |
+| Unrolled word | 2866.15 | 0.6997 | 0.93× | 232 |
+| SIMD | 1083.27 | 0.2645 | 2.46× | 146 |
+| Unrolled SIMD (×4) | 700.26 | 0.1710 | 3.81× | 150 |
+| Hybrid | 1083.27 | 0.2645 | 2.46× | 154 |
+| Standard memcpy | 2670.08 | 0.6519 | 1.00× | 210 |
+
+Symbol bytes are the size of the named routine alone; SIMD kernels and shared helpers are accounted for separately in the code-size section.
+
+![Speedup relative to standard memcpy at O2, alignment cases page 1](plots/O2_speedup_page1.png)
+
+*Figure 1 — Speedup relative to the standard library. Above 1× means the custom implementation is faster. [Additional alignment cases](plots/O2_speedup_page2.png).*
 
 ## 1. Experimental setup
 
 | Parameter | Configuration |
 | --- | --- |
-| Board / processor | Elecrow ESP32-P4 HMI display / ESP32-P4 (revision v1.3) |
+| Board / processor | Elecrow ESP32-P4 HMI display / ESP32-P4 revision v1.3 |
 | Framework | ESP-IDF 6.1 |
 | CPU frequency | 360 MHz (configured) |
-| CPU core | Core 0, main task pinned |
+| CPU affinity | Main task pinned to core 0 |
 | Compiler optimization levels | `-O0`, `-Og`, `-Os`, `-O2` |
-| Buffer sizes | 1, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048 and 4096 bytes |
-| Source and destination buffers | Separate static byte arrays, aligned to 16 bytes before applying offsets |
-| Alignment cases (source, destination) | `(0, 0)`, `(1, 1)`, `(1, 3)` bytes |
-| Warm-up | 10 calls per implementation and configuration |
-| Measurement | 7 samples of 100 calls each |
+| Copy lengths | 38 lengths from 1 to 4096 bytes |
+| Alignment configurations | 9 source/destination offset pairs |
+| Implementations | 8 custom routines plus standard `memcpy` |
+| Benchmark configuration | Original harness: 10 warm-up calls, 7 samples of 100 calls |
 | Timing API | `esp_cpu_get_cycle_count()` |
-| Reported statistic | Median cycles per call; minimum and maximum also recorded |
+| Recorded statistics | Minimum, median and maximum cycles per call |
 
-The CPU frequency is kept constant across experiments to isolate software changes from clock-speed changes. The configured frequency is used for the time and throughput conversions below; the actual runtime frequency and dynamic frequency scaling have not been independently verified.
+The final runner source and serial validation logs were not included with these exports. The harness settings above are the previously documented settings; confirm they are unchanged if reproducing the final build. The CPU frequency is configured rather than independently measured.
 
-Before benchmarking, the seven memory and string functions were checked with 43 unit assertions, followed by randomized, exhaustive and adversarial tests. A manual mutation-testing exercise also detected all 11 selected intentional defects. These results establish confidence in the baseline, not a proof of correctness for every possible input.
-
-## 2. How the benchmark works
-
-The same benchmark runner accepts either the custom implementation or the standard `memcpy` through a function pointer. It warms up the function, measures a batch of calls, divides the elapsed cycles by the number of calls, and repeats this process seven times. Output correctness is checked outside the timed region.
-
-The median is used because an interrupt or a scheduling event can occasionally make one sample slower than the others. The minimum and maximum are retained to show this variability. A volatile function pointer and compiler barriers help prevent the compiler from eliminating or merging the measured calls. They do not remove the cost of the benchmark loop or indirect function call, so small-buffer results include a noticeable amount of fixed overhead.
-
-The main metrics are:
-
-- **Cycles per call:** how many CPU cycles a complete copy takes on average within a sample.
-- **Cycles per byte:** cycles per call divided by the number of bytes copied. Lower is better.
-- **Throughput:** bytes copied per unit of time. Higher is better.
-- **Standard-library speedup:** custom median cycles divided by standard median cycles. A value above 1 means the standard implementation is faster; a value below 1 means the custom implementation is faster.
-
-At a constant CPU frequency of 360 MHz:
+The CSVs contain the following lengths and offsets:
 
 ```text
-Time (µs)           = cycles per call / 360
-Cycles per byte     = cycles per call / bytes copied
-Throughput (MB/s)   = bytes copied × 360 / cycles per call
+1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 35, 36, 37, 63, 64, 65, 80, 96, 112, 127, 128, 129, 192, 255, 256, 257, 384, 511, 512, 513, 768, 1024, 2048, 4096
+
+(0,0), (1,1), (1,3), (0,4), (1,5), (2,2), (3,3), (8,8), (15,15)
 ```
 
-Here, MB/s uses decimal megabytes, while KiB denotes 1024 bytes. The throughput counts the useful bytes copied, not the sum of bytes read and written by the memory system.
+The additional lengths around 4-, 16-, 36- and 64-byte boundaries make setup costs, alignment prefixes and tail handling visible. Each export has 342 rows (38 × 9), with nine measured implementations per row. Across four exports this is 1,368 input/build configurations, or 12,312 implementation-level records before excluding the malformed row.
+
+## 2. Benchmark methodology
+
+The benchmark accepts a function pointer with the `memcpy` signature, warms up the function, measures a batch of repeated calls with the CPU cycle counter, and divides the elapsed cycles by the number of calls. The median of the samples is reported alongside the minimum and maximum. Correctness checks belong outside the timed region.
+
+Repeated calls improve timing resolution; a median is less sensitive to occasional scheduling events than a mean. The volatile function pointer and compiler barriers in the original harness help prevent the compiler from removing repeated operations. The measurement still includes indirect-call and benchmark-loop overhead, particularly relevant to small buffers.
+
+```text
+Latency (µs)        = median cycles / 360
+Cycles per byte     = median cycles / copy length
+Throughput (MB/s)   = copy length × 360 / median cycles
+Speedup vs standard = standard median cycles / custom median cycles
+```
+
+The speedup convention is consistent across the final exports: above 1× is better than the standard library; below 1× is worse. The plotting script recomputes the metrics from the median columns. Throughput counts useful bytes copied, not the sum of read and write traffic. MB/s and GB/s are decimal units.
 
 ## 3. Starting point: a byte-by-byte copy
 
@@ -101,7 +129,7 @@ Six instructions are executed per copied byte in the loop. Only two directly tra
 
 For large buffers, the measured cost is close to six cycles per byte. This is consistent with the observed instruction count, but it does not prove that every instruction always takes one cycle. Pipelining, memory stalls and interrupts can all affect execution time.
 
-An empirical model for the aligned `-Og` measurements is:
+An empirical model for the original aligned `-Og` development measurements is:
 
 ```text
 cycles(n) ≈ 6 × n + 20
@@ -133,7 +161,7 @@ At four bytes it enters the more complex path, including destination alignment. 
 A 32-bit word contains four bytes. A four-byte-aligned address is a multiple of four. The standard implementation checks the low two bits of the destination address (`andi` with a mask of 3), then copies up to three individual bytes until the destination is aligned.
 
 ```text
-address & 3 == 0  →  four-byte aligned
+(address & 3) == 0  →  four-byte aligned
 ```
 
 Both pointers advance together, so whether the source also becomes aligned depends on their original offsets:
@@ -169,137 +197,302 @@ For sufficiently large word-aligned destination regions, the standard function l
 
 Grouping transfers in this way amortizes loop control over more data and can also improve instruction scheduling. The function uses its scalar word loop for the remaining complete words, then copies the final zero to three bytes individually. This is often called tail handling.
 
-The unrolled path is not SIMD: it consists of multiple scalar RISC-V word loads and stores. SIMD is a separate optimization to investigate later.
+The unrolled path is not SIMD: it consists of multiple scalar RISC-V word loads and stores. The separate PIE SIMD experiment is discussed in Section 7.
 
-The theoretical ratio of the two main loop instruction counts is `6 / (22 / 36) ≈ 9.82×`. The measured aligned speedup at 4096 bytes is 9.65×. The close match is useful evidence for why the standard implementation is faster, but instruction counts alone are not a general predictor of CPU cycles.
+The theoretical ratio of the two main loop instruction counts is `6 / (22 / 36) ≈ 9.82×`. In the final aligned `-Og` dataset the standard library is approximately 9.65× faster than the indexed baseline at 4096 bytes. The close match is useful evidence for why the standard implementation is faster, but instruction counts alone are not a general predictor of CPU cycles.
 
-## 5. Measured baseline results (`-Og`)
+## 5. The optimized implementations
 
-### Aligned buffers
+All routines retain the same basic `memcpy` contract: valid, non-overlapping source and destination ranges, exactly `n` bytes copied and the original destination returned. Overlapping ranges require `memmove`. The PIE variants additionally require compatible memory and an appropriate execution context.
 
-| Buffer size | Custom cycles | Standard cycles | Standard speedup |
-| ---: | ---: | ---: | ---: |
-| 1 B | 26.12 | 22.09 | 1.18× |
-| 4 B | 44.29 | 29.09 | 1.52× |
-| 8 B | 68.13 | 36.11 | 1.89× |
-| 16 B | 116.18 | 45.13 | 2.57× |
-| 32 B | 212.18 | 65.11 | 3.26× |
-| 64 B | 404.32 | 83.17 | 4.86× |
-| 128 B | 788.32 | 121.17 | 6.51× |
-| 256 B | 1556.32 | 187.25 | 8.31× |
-| 512 B | 3092.21 | 350.16 | 8.83× |
-| 1 KiB | 6164.18 | 666.25 | 9.25× |
-| 2 KiB | 12308.20 | 1302.25 | 9.45× |
-| 4 KiB | 24616.34 | 2551.25 | 9.65× |
-
-As the buffer grows, the fixed costs become less important and the efficiency of the main copying loop dominates. This is why the speedup increases with buffer size.
-
-### Effect of alignment on 4096-byte copies
-
-| Offsets (src, dst) | Custom cycles | Standard cycles | Standard cycles/byte | Standard speedup |
-| --- | ---: | ---: | ---: | ---: |
-| `(0, 0)` | 24616.34 | 2551.25 | 0.623 | 9.65× |
-| `(1, 1)` | 24616.31 | 2572.38 | 0.628 | 9.57× |
-| `(1, 3)` | 24616.39 | 3590.19 | 0.877 | 6.86× |
-
-The custom byte loop is practically insensitive to these offsets. The standard implementation takes approximately 0.83% more cycles for equal misalignment and 40.72% more cycles for different misalignment compared with its aligned result. This matches the destination-alignment strategy observed in its disassembly.
-
-For aligned 4096-byte buffers, the custom function achieves about 59.9 MB/s, compared with 578.0 MB/s for the standard function at the configured 360 MHz. Different misalignment reduces the latter to about 410.7 MB/s. These are effective warm-buffer throughputs, not peak physical memory bandwidth.
-
-### A case where the simple implementation wins
-
-| Four-byte copy | Custom cycles | Standard cycles | Custom cycle reduction |
-| --- | ---: | ---: | ---: |
-| Same misalignment `(1, 1)` | 44.09 | 51.25 | 14.0% |
-| Different misalignment `(1, 3)` | 44.09 | 49.17 | 10.3% |
-
-For these two small-copy cases, the custom implementation has a lower measured cycle count. The standard function has an alignment/setup cost starting at four bytes; the simpler function avoids that cost. This does not make the custom function generally faster, but shows why performance should be evaluated for the intended workload rather than for only one buffer size.
-
-## 6. Effect of compiler optimization
-
-The C baseline was benchmarked using four optimization configurations. The following results are the measured median cycles for an aligned 4096-byte copy.
-
-| Flag | Compiler objective | Median cycles | Cycles/byte | Latency at 360 MHz (µs) | Speedup vs. `-Og` |
-| --- | --- | ---: | ---: | ---: | ---: |
-| `-O0` | Disable most optimizations | 77926.55 | 19.025 | 216.46 | 0.316× |
-| `-Og` | Debug-friendly optimization | 24616.34 | 6.010 | 68.38 | 1.000× |
-| `-Os` | Optimize for code size | 36899.87 | 9.009 | 102.50 | 0.667× |
-| `-O2` | Optimize for performance | 20522.93 | 5.010 | 57.01 | 1.199× |
-
-No changes to the copying algorithm are required to obtain these differences. The compiler can select different register allocations, address calculations and loop structures at different optimization levels.
-
-- `-O0` is the slowest in this experiment, taking about 3.17 times as many cycles as `-Og`.
-- `-Os` takes about 50% more cycles than `-Og`. Optimizing code size does not necessarily optimize execution time.
-- `-O2` is the fastest of the four measured configurations, giving about 1.20× the throughput of `-Og`, or a 16.6% reduction in cycles per call.
-
-The exact reasons for the `-O0`, `-Os` and `-O2` results should be established by examining their disassembly. The measurements alone do not establish which specific instructions changed, whether stack spills occurred, or how much code size was saved. In particular, code size must be measured separately before claiming a size advantage for `-Os`.
-
-The `-O2` baseline is a useful reference for subsequent algorithmic optimization: comparing a manually optimized function compiled at `-O2` with a naive function compiled at `-O0` would mix the effects of compiler and algorithm changes.
-
-## 7. Next implementations
-
-The original byte-copy function remains unchanged as a reference. The following variants are planned; no performance results are claimed for them yet.
-
-| Variant | Idea | What to investigate |
+| Implementation | Strategy | Main trade-off |
 | --- | --- | --- |
-| `lab_memcpy_ptr` | Increment byte pointers directly | Does the compiler generate a cheaper loop, or already optimize indexing equivalently? |
-| `lab_memcpy_word` | Transfer four bytes at a time | Alignment, aliasing rules, prefixes and tails |
-| `lab_memcpy_unrolled` | Copy several words per iteration | Loop overhead, register pressure and code size |
-| `lab_memcpy_simd` | ESP32-P4 PIE vector transfers | 128-bit loads/stores, alignment, ABI/context requirements and memory capabilities |
-| `lab_memcpy_hybrid` | Choose a strategy based on size and alignment | Whether dispatch overhead is justified for the workload |
+| Indexed byte | Copy one byte per iteration | Simple; high loop cost |
+| Pointer byte | Increment pointers directly | Compiler may already perform this transformation |
+| Word | Copy 32-bit words | Alignment, aliasing, tail handling |
+| Unrolled byte | Copy several bytes per iteration | Less loop control, still narrow memory accesses |
+| Unrolled word | Copy four words (16 bytes) per bulk iteration | Less loop control; scalar fallback if alignment differs |
+| SIMD | PIE load/store of a 16-byte block | Wrapper overhead and memory constraints |
+| Unrolled SIMD | Four 128-bit transfers per bulk iteration | Extra setup and remainder handling |
+| Hybrid | Single-register SIMD for compatible sizes/offsets, standard fallback otherwise | More robust misalignment performance, not a measured optimal threshold selector |
+| Standard `memcpy` | Linked general-purpose implementation | Mature scalar strategy, small-copy and alignment handling |
 
-Word copying must not blindly dereference a `uint32_t *` cast from an arbitrary byte pointer. Even if the processor can execute an unaligned load, C still imposes alignment and aliasing requirements. An explicitly target-specific implementation can use GCC's `may_alias` extension with proper alignment, or carefully written assembly. A scalar byte fallback is needed when the optimized path's requirements are not met.
+### Pointer arithmetic, wider accesses and unrolling
 
-Each variant must pass the existing functional tests and expanded alignment/length tests before benchmarking. Particular attention should be paid to zero-length copies, small copies, all offset combinations, non-multiple-of-word/vector lengths, and unchanged bytes surrounding the destination.
+Pointer notation does not guarantee faster machine code. The compiler can translate indexed loops into pointer-based loops. In the final `-Og` aligned 4096-byte run, the pointer variant is slower than the indexed baseline; at `-O2`, both have the same median cycle count.
 
-For the SIMD experiment, the ESP32-P4 provides Espressif's PIE extension with 128-bit vector operations. This is not the standard RISC-V V extension. An initial implementation should use appropriately aligned, SIMD-accessible memory, verify the instruction and calling-convention requirements for the target/toolchain, and fall back safely for other inputs. SIMD is worth testing rather than assuming it is always faster.
+Word copying moves four bytes per load/store instead of one. A GCC-specific `word_t` with the `may_alias` attribute can relax type-based alias analysis, but does not relax alignment. This lab uses a byte prefix to align both pointers when their relative alignment permits, then complete words and a final byte tail. If the offsets differ modulo four, the word-based variants fall back to byte copying.
 
-## 8. Reproducing the experiment
+Loop unrolling repeats the load/store operations inside one iteration, reducing the number of loop branches and counter updates per byte. Unrolling byte copies and word copies separately helps isolate the effect of wider accesses from the effect of fewer iterations. Unrolling can increase instruction footprint and register pressure, so more unrolling does not automatically mean better performance.
 
-With the project configured for the ESP32-P4, select an optimization level in `idf.py menuconfig` under **Compiler options → Optimization Level**. Keep the CPU frequency, core affinity, benchmark code and input configurations unchanged across runs.
+## 6. Compiler optimization results
+
+Aligned 4096-byte median cycles, from the four final exports:
+
+| Implementation | -O0 | -Og | -Os | -O2 | -Og / -O2 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Indexed byte | 77924.97 | 24617.23 | 36898.77 | 20520.38 | 1.20× |
+| Pointer byte | 61539.23 | 28713.21 | 36898.84 | 20520.38 | 1.40× |
+| Word | 19555.97 | 7201.21 | 8228.76 | 5163.05 | 1.39× |
+| Unrolled byte | 62578.15 | 22576.24 | 13335.46 | 12316.34 | 1.83× |
+| Unrolled word | 12885.81 | 3364.24 | 3374.23 | 2866.15 | 1.17× |
+| SIMD | 1125.41 | 1082.30 | 1079.29 | 1083.27 | 1.00× |
+| Unrolled SIMD (×4) | 746.42 | 699.32 | 695.27 | 700.26 | 1.00× |
+| Hybrid | 1126.43 | 1083.27 | 1079.29 | 1083.27 | 1.00× |
+| Standard memcpy | 2671.25 | 2551.30 | 2558.31 | 2670.08 | 0.96× |
+
+`-O0` disables most optimizations; `-Og` favors debugging; `-Os` prioritizes code size; `-O2` applies broader performance optimizations. The compiler has a much larger effect on scalar loops than on the handwritten assembly kernels. The exact instruction-level causes of differences require matching disassembly; timing alone does not prove which transformations occurred. The library timing can also vary across builds, so use the standard reference measured within each run.
+
+![Compiler optimization comparison for 4096-byte aligned copies](plots/compiler_comparison_4096B.png)
+
+*Figure 2 — Compiler-level comparison using the same measured size and offsets. The 4096-byte data are unaffected by the malformed `-Os` row.*
+
+## 7. Performance across buffer sizes and alignments
+
+![Execution cycles at O2](plots/O2_cycles_page1.png)
+
+*Figure 3 — Median cycles per call. [Remaining alignment cases](plots/O2_cycles_page2.png).*
+
+![Cycles per byte at O2](plots/O2_efficiency_page1.png)
+
+*Figure 4 — Copy efficiency; lower is better. [Remaining alignment cases](plots/O2_efficiency_page2.png).*
+
+Fixed setup costs dominate tiny copies; the copying loop dominates larger ones. Non-multiple lengths can interrupt an otherwise smooth trend because the implementation must copy a prefix or tail. A 64-byte SIMD-unrolled group, for example, is much more efficient when the requested copy length is a multiple of 64 than when an additional scalar or vector remainder must be handled.
+
+### Alignment comparison
+
+The following table reports final `-O2` median cycles for 4096-byte copies, including all nine measured offset pairs:
+
+| Source, destination | Word | Unrolled word | SIMD | Unrolled SIMD | Hybrid | Standard |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| (0,0) | 5163.05 | 2866.15 | 1083.27 | 700.26 | 1083.27 | 2670.08 |
+| (1,1) | 5189.10 | 2904.20 | 1201.89 | 886.27 | 1202.94 | 2689.20 |
+| (1,3) | 20525.27 | 20529.02 | 20533.62 | 20533.42 | 3611.12 | 3601.15 |
+| (0,4) | 5163.07 | 2866.13 | 5166.12 | 5165.14 | 2681.12 | 2670.07 |
+| (1,5) | 5189.06 | 2908.03 | 5192.28 | 5191.26 | 2698.30 | 2689.22 |
+| (2,2) | 5183.30 | 2906.08 | 1200.20 | 898.19 | 1206.58 | 2694.09 |
+| (3,3) | 5184.10 | 2903.66 | 1188.17 | 882.84 | 1190.22 | 2691.18 |
+| (8,8) | 5163.03 | 2866.13 | 1164.21 | 850.05 | 1153.31 | 2667.10 |
+| (15,15) | 5184.09 | 2903.73 | 1151.01 | 844.93 | 1142.21 | 2692.13 |
+
+![Alignment comparison at O2 for 4096 bytes](plots/O2_alignment_4096B.png)
+
+*Figure 5 — Alignment determines whether a wide-load fast path can be used.*
+
+There are three useful classes of alignment:
+
+- **Equal modulo 16:** `(0,0)`, `(1,1)`, `(2,2)`, `(3,3)`, `(8,8)`, `(15,15)`. Both pointers can be aligned simultaneously; a prefix may be necessary. At 4096 bytes, unrolled SIMD beats standard in every one of these cases (approximately 3.00–3.81×).
+- **Equal modulo 4 but unequal modulo 16:** `(0,4)` and `(1,5)`. Both pointers can be aligned for word copying, but not for the SIMD strategy used here. The scalar SIMD fallback is slower than standard, while the hybrid delegates to standard.
+- **Unequal modulo 4:** `(1,3)`. The custom word routines use byte fallbacks, while the inspected standard implementation aligns the destination and permits unaligned source word loads. The hybrid avoids the expensive custom fallback.
+
+### Small buffers and crossover behavior
+
+| Size (bytes) | SIMD | Unrolled SIMD | Hybrid | Standard |
+| --- | ---: | ---: | ---: | ---: |
+| 16 | 55.62 | 85.33 | 56.59 | 51.15 |
+| 32 | 62.13 | 108.15 | 62.10 | 67.14 |
+| 33 | 78.14 | 111.15 | 80.26 | 76.05 |
+| 63 | 131.04 | 166.13 | 124.14 | 102.72 |
+| 64 | 70.11 | 64.09 | 70.12 | 85.26 |
+| 65 | 85.13 | 78.10 | 90.18 | 94.35 |
+| 80 | 72.18 | 109.75 | 75.43 | 84.32 |
+| 96 | 75.18 | 132.10 | 75.24 | 112.00 |
+| 112 | 82.13 | 154.71 | 82.12 | 110.03 |
+| 127 | 147.08 | 190.08 | 140.16 | 142.02 |
+| 128 | 86.13 | 71.96 | 86.12 | 125.12 |
+| 129 | 104.14 | 86.19 | 109.16 | 133.30 |
+| 255 | 187.09 | 211.13 | 176.14 | 211.14 |
+| 256 | 125.28 | 93.04 | 125.99 | 202.06 |
+| 511 | 242.19 | 248.16 | 238.16 | 381.06 |
+| 512 | 187.13 | 134.15 | 187.13 | 372.05 |
+| 4096 | 1083.27 | 700.26 | 1083.27 | 2670.08 |
+
+These are aligned `-O2` medians. The single-register SIMD first beats standard at 32 bytes in the sampled grid, but loses again at some following sizes, including 33 and 127 bytes. The unrolled SIMD wins at 64 bytes, but loses at 80, 96 and 127 bytes; it wins at every sampled aligned size from 128 bytes onward. These are observed results, not universal crossover thresholds. Small differences may be within measurement variability. The expanded grid shows why selecting a strategy purely from a few powers-of-two measurements can be misleading.
+
+## 8. SIMD and the hybrid strategy
+
+Espressif's PIE extension on the ESP32-P4 provides 128-bit vector registers. It is distinct from the standard RISC-V Vector extension. The single-register kernel design uses a vector load, vector store, counter update and branch for a 16-byte block:
+
+```asm
+esp.vld.128.ip q0, a1, 16
+esp.vst.128.ip q0, a0, 16
+addi a2, a2, -1
+bnez a2, loop
+```
+
+The post-increment instructions advance the address registers automatically. The four-register unrolling design groups four loads and four stores before the loop counter update and branch. The actual final kernel listing should be retained to confirm its instruction sequence and ABI requirements.
+
+| Kernel design | Bytes per iteration | Inner-loop instructions | Instructions/byte |
+| --- | ---: | ---: | ---: |
+| Single-register SIMD | 16 | 4 | 0.25000 |
+| Four-register SIMD | 64 | 10 | 0.15625 |
+
+These are theoretical inner-loop counts, excluding setup, guards and tails. The expected instruction-count reduction is 37.5%. The measured reduction in total cycles for aligned 4096-byte copies at `-O2` is 35.4% (1083.27 to 700.26). This correspondence is informative, but instructions do not always take exactly one cycle.
+
+### The C wrapper
+
+The wrapper checks relative alignment, copies a scalar prefix to align both pointers, invokes the assembly kernel for complete blocks and copies the remaining bytes. The prefix can be calculated once using unsigned address arithmetic rather than testing alignment after every byte:
+
+```c
+size_t prefix = (alignment - ((uintptr_t)d & mask)) & mask;
+size_t blocks = n / alignment;
+size_t remainder = n % alignment;
+```
+
+The division and modulo by a power of two can be implemented by the compiler as shifts and masks. An earlier development disassembly showed `xor`, `andi` and `bnez` for relative alignment, and `srli` for division by 16. Skipping zero-length tail calls and avoiding unnecessary pointer updates reduces opportunities for fixed overhead. The current hybrid source explicitly guards both its bulk and tail calls.
+
+### The final hybrid implementation
+
+The supplied implementation uses the following decision:
+
+```c
+if (n < 16 || (((uintptr_t)d ^ (uintptr_t)s) & 15) != 0)
+    return memcpy(dest, src, n);
+```
+
+Otherwise it computes the prefix, copies the full 16-byte blocks with `lab_simd_copy_blocks`, and uses standard `memcpy` for the remaining bytes when necessary. The original destination is returned. This is a straightforward alignment-aware hybrid, with a **16-byte minimum request threshold**, not an empirically tuned break-even threshold. Equal offsets with fewer than 16 bytes left after the prefix can still take the wrapper path without executing a SIMD block.
+
+Importantly, this hybrid invokes the **single-register** assembly kernel, not the unrolled one. Its performance is therefore close to the single-register SIMD on aligned large buffers rather than the fastest unrolled variant.
+
+| 4096-byte offsets | Hybrid cycles | Standard cycles | Hybrid speedup |
+| --- | ---: | ---: | ---: |
+| (0,0) | 1083.27 | 2670.08 | 2.4648× |
+| (1,1) | 1202.94 | 2689.20 | 2.2355× |
+| (1,3) | 3611.12 | 3601.15 | 0.9972× |
+| (0,4) | 2681.12 | 2670.07 | 0.9959× |
+| (1,5) | 2698.30 | 2689.22 | 0.9966× |
+
+At `(1,3)`, the hybrid reduces the cost from 20533.62 cycles for the ordinary SIMD wrapper to 3611.12 cycles, a 5.69× improvement over that wrapper, and is only about 0.28% slower than the direct standard call. The small difference is consistent with dispatch overhead, although it is not an isolated measurement of that overhead.
+
+The current dispatch checks size and relative alignment only. It does **not** establish whether the memory region supports PIE accesses. Its contract must restrict SIMD-eligible calls to suitable memory and task context, or it must explicitly check memory compatibility and fall back. The benchmark does not establish that the hybrid is a drop-in replacement for standard `memcpy` on all addresses. Selecting the unrolled kernel for large enough groups and tuning the small-copy cutoff would be possible future refinements, but are not necessary to close this exercise.
+
+## 9. Compiled code size
+
+The supplied `code_sizes_O2.csv` records individual symbol sizes in bytes. These are instruction footprints, not RAM use, total firmware size or necessarily the incremental cost of adding a routine.
+
+| Symbol / variant | Bytes |
+| --- | ---: |
+| simd_copy_blocks | 16 |
+| simd_copy_blocks_unrolled | 40 |
+| Indexed byte | 24 |
+| Pointer byte | 24 |
+| Word | 170 |
+| Unrolled byte | 90 |
+| Unrolled word | 232 |
+| SIMD | 146 |
+| Unrolled SIMD (×4) | 150 |
+| Hybrid | 154 |
+| Standard memcpy | 210 |
+
+For a fairer comparison, distinguish the entry-point symbol from the complete copying path:
+
+| Path | Entry point + directly used kernel (bytes) |
+| --- | ---: |
+| Single-register SIMD | 146 + 16 = 162 |
+| Unrolled SIMD | 150 + 40 = 190 |
+| Hybrid (single-register SIMD path) | 154 + 16 = 170 |
+| Standard | 210 |
+
+These sums exclude other shared helpers. If the unrolled wrapper also calls the single-register kernel for remainders, include those additional 16 bytes when calculating its full footprint. The hybrid also calls the standard function (210 bytes), so its nominal entry point + kernel + standard symbols total 380 bytes if none are already linked. Shared code, inlining, section padding and link-time decisions affect the actual incremental firmware size. The unrolled kernel is larger than the single-register kernel, but offers substantial measured throughput improvements.
+
+For the optional code-size plot, use the symbol CSV as supplied and label it explicitly as entry-point symbol sizes (kernels/helpers excluded). Alternatively, create a separate aggregate-footprint CSV and describe which helpers it includes. See the plotting commands below.
+
+![Performance versus code size](plots/O2_code_size.png)
+
+*Compiled function footprint versus execution efficiency. Lower values on both axes are preferable.*
+
+## 10. Correctness and validation
+
+The initial seven memory/string routines passed 43 unit checks. All 11 selected manual mutations were detected. The final variants were subsequently subjected to expanded exhaustive and randomized stress testing, and the developer reports that all implemented functions passed. See [Testing and validation](../../docs/fundamentals/memory_testing.md) for the baseline mutation table and final validation scope.
+
+A particularly useful development bug was the first unrolled-word implementation: it copied complete words only and omitted final individual bytes. It also accessed word pointers without first ensuring suitable alignment. A one-byte benchmark looked artificially fast because it performed no copying. The corrected routine checks relative alignment, copies an initial byte prefix, unrolled groups, remaining words and remaining bytes. The final `-O2` measurements at `(1,1)` are now close to the aligned measurements, unlike the earlier defective implementation.
+
+This illustrates why correctness tests must exercise non-multiple lengths, initialize target bytes to different values from the source, check the return pointer, verify the entire destination including guards, and confirm the source is unchanged. Guard checks detect unintended writes within the checked allocation but not every possible invalid read. The final test source and logs were not supplied with the CSVs, so exact case counts, guard coverage and per-build pass counts are not asserted here. The reported successful tests are distinct from the structural checks performed on the exported performance data.
+
+<a id="data-integrity"></a>
+
+### Data integrity
+
+All four supplied CSVs have the same 342 configuration keys and nine median columns. The `-O0`, `-Os`, `-Og` and `-O2` files have no duplicate keys, missing values or min/median/max ordering violations, and derived speedup and cycles/byte agree with the medians within rounding.
+
+## 11. Reproduce the experiment
+
+With the project configured for ESP32-P4, select the compiler optimization level using `idf.py menuconfig` under Compiler options → Optimization Level. Keep the CPU frequency, core affinity, input buffers, benchmark harness and source revision fixed across runs. Run the complete test suite before accepting timing results.
 
 ```sh
 idf.py build
 idf.py flash monitor
 ```
 
-Check that the tests pass, save the CSV header and benchmark data rows from the serial monitor, and retain the disassembly of the measured custom function. Replace `PROJECT.elf` below with the actual firmware ELF name:
+Save the CSV header and data from the serial monitor. Keep one canonical CSV per optimization level. Record the Git commit, SDK/toolchain version, effective compiler flags from `build/compile_commands.json` and runtime configuration. Retain selected disassembly rather than duplicate listings where instructions do not change.
 
-```sh
-riscv32-esp-elf-objdump -S --disassemble=lab_memcpy build/PROJECT.elf
-riscv32-esp-elf-objdump -d --disassemble=memcpy build/PROJECT.elf
+From the project root in PowerShell, after building the desired optimization level:
+
+```powershell
+$elf = (Get-ChildItem build -Filter *.elf).FullName
+$functions = @(
+    'lab_memcpy', 'lab_memcpy_ptr', 'lab_memcpy_word',
+    'lab_memcpy_unrolled_byte', 'lab_memcpy_unrolled_word',
+    'lab_memcpy_simd', 'lab_simd_copy_blocks',
+    'lab_memcpy_simd_unrolled', 'lab_simd_copy_blocks_unrolled',
+    'lab_memcpy_hybrid'
+)
+$outputDir = 'benchmarks/memory/assembly/O2'
+New-Item -ItemType Directory -Force $outputDir | Out-Null
+foreach ($fn in $functions) {
+    riscv32-esp-elf-objdump -S "--disassemble=$fn" $elf |
+        Out-File -Encoding utf8 "$outputDir/$fn.asm"
+}
+riscv32-esp-elf-nm -S --size-sort --radix=d $elf |
+    Select-String 'lab_memcpy|lab_simd_copy_blocks|\bmemcpy$'
 ```
 
-Verify the effective compiler flags in `build/compile_commands.json`. Recording the exact ESP-IDF/toolchain version, Git commit, build flags and relevant configuration alongside each experiment makes future comparisons more reproducible.
+The command assumes one ELF file in `build`; use the exact path if several exist. Verify the assembly symbol names against `nm` (the unrolled kernel name above follows the project naming convention). Inspect the standard function with `--disassemble=memcpy`, and retain a single reference listing if its instructions are unchanged across builds. Verify the applicable license before publishing third-party disassembly.
 
 ### Repository layout
 
 ```text
 benchmarks/memory/
 ├── README.md
-├── assembly/
-│   ├── lab_memcpy_O0.asm
-│   ├── lab_memcpy_Og.asm
-│   ├── lab_memcpy_Os.asm
-│   ├── lab_memcpy_O2.asm
-│   └── standard_memcpy_Og.asm
+├── plot_benchmarks.py
+├── assembly/                   # selected disassembly listings
 ├── results/
 │   ├── memcpy_O0_360MHz.csv
 │   ├── memcpy_Og_360MHz.csv
 │   ├── memcpy_Os_360MHz.csv
 │   └── memcpy_O2_360MHz.csv
-└── plot_benchmarks.py
+├── code_sizes_O2.csv
+└── plots/
 ```
 
-This is the suggested layout. Store one standard-library disassembly if its instruction sequence is unchanged across builds; if it changes, retain the distinct versions. Ignore address-only relocation differences when comparing. Check the library's applicable license before publishing a complete disassembly. The custom disassembly files are inspection listings, not assembly sources intended to be compiled.
+### Generate the plots
 
-## 9. Limitations and takeaways
+From `benchmarks/memory/`:
 
-These results describe repeated copies between the same small static buffers after warm-up. Cold-cache behavior, larger working sets, PSRAM, concurrent tasks and real-time latency constraints have not yet been characterized. The benchmark includes indirect-call and loop overhead and does not measure isolated memory instruction latency. Throughput calculations use the configured CPU frequency. The results should not be generalized to every processor, memory region or application.
+```sh
+python -m pip install matplotlib
+python plot_benchmarks.py --note "Validated final build"
+```
 
-The most important lesson is that two implementations of the same O(n) algorithm can have very different performance. The naive implementation spends most of its loop instructions on address calculation and control. The standard implementation moves more data per instruction, reduces loop overhead, and handles alignment and tails explicitly. Compiler optimization helps too, but the data show why understanding the generated assembly and the target hardware still matters.
+Repair or exclude the malformed `-Os` row before regenerating its figures. The script discovers `_median` columns automatically, including `custom_simd_unrolled` and `custom_hybrid`, and splits the nine alignments into two pages per metric. The supplied plot-generation log lists all these filenames; the actual images were not supplied for visual inspection.
 
-The next goal is not simply to beat the standard library. It is to measure how much each optimization contributes, identify when it is useful, and understand the correctness and portability trade-offs involved.
+For the optional code-size scatter plot (individual entry-point symbols):
+
+```sh
+python plot_benchmarks.py --code-sizes O2=code_sizes_O2.csv --footprint-note "Entry-point symbol only; kernels and helpers excluded" --note "Validated final build"
+```
+
+After generating `plots/O2_code_size.png`, it can be embedded in Section 9. The current plot-generation log does not include that image, so it is not embedded yet.
+
+Browse the complete [plots directory](plots/) for additional alignment panels and figures at `-O0`, `-Og` and `-Os` (regenerate the latter after repairing its CSV). The raw measurements are in [results/](results/).
+
+## 12. Limitations and takeaways
+
+The measurements describe repeatedly accessed warm buffers at sizes up to 4096 bytes. They include benchmark-call overhead, are affected by compiler choices and potentially interrupts, and do not establish worst-case latency or peak physical memory bandwidth. Cold-cache behavior, larger working sets, PSRAM, DMA and concurrent workloads are outside this experiment. Time and throughput conversions assume the configured clock rate. PIE use has platform-specific memory and context restrictions.
+
+The main lesson is that asymptotic complexity does not tell the whole performance story. All these copying algorithms are O(n), but their per-byte work differs substantially. Compiler transformations, alignment, wider loads and stores, loop unrolling and dedicated processor instructions can change the constant factor by an order of magnitude. Specialization can beat a mature standard library on the right workload, while a fallback avoids its worst cases. The final unrolled SIMD result of 3.81× the standard library at aligned 4096 bytes illustrates this clearly; it is not a claim of universal superiority.
+
+The implementation and validation work is reported complete. After repairing the malformed export and confirming documentation links and test metadata, the exercise can be closed. Hardware loops, unaligned SIMD reconstruction and memory-region experiments can be explored later when a practical application warrants them. The next fundamentals exercise is bit manipulation.
 
 ## References
 
@@ -307,4 +500,5 @@ The next goal is not simply to beat the standard library. It is to measure how m
 - [ESP-IDF — ESP32-P4 project configuration reference](https://docs.espressif.com/projects/esp-idf/en/latest/esp32p4/api-reference/kconfig-reference.html)
 - [Espressif — ESP32-P4 PIE capabilities](https://developer.espressif.com/blog/2024/12/pie-introduction/)
 - [ESP-IDF — ESP32-P4 heap memory allocation and SIMD-capable memory](https://docs.espressif.com/projects/esp-idf/en/stable/esp32p4/api-reference/system/mem_alloc.html)
+- [ESP-IDF — FreeRTOS PIE context switching](https://docs.espressif.com/projects/esp-idf/en/stable/esp32p4/api-reference/system/freertos_idf.html)
 - [GCC — Common type attributes (`may_alias`)](https://gcc.gnu.org/onlinedocs/gcc/Common-Type-Attributes.html)

@@ -1,0 +1,12 @@
+variant,bytes
+simd_copy_blocks,16
+simd_copy_blocks_unrolled,40
+custom,24
+custom_ptr,24
+custom_word,170
+custom_unrolled_byte,90
+custom_unrolled_word,232
+custom_simd,146
+custom_simd_unrolled,150
+custom_hybrid,154
+standard,210
