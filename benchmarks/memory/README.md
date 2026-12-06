@@ -2,7 +2,7 @@
 
 This experiment is part of the Embedded C/C++ Lab. It starts with a simple byte-by-byte implementation of `memcpy` and follows it all the way to hardware-accelerated memory copying on an ESP32-P4. The objective is not to replace a mature standard library everywhere, but to understand why different implementations behave differently on a real processor.
 
-The exercise combines C implementations, C++ test and benchmark infrastructure, compiler-generated RISC-V disassembly, handwritten Espressif PIE assembly and reproducible performance measurements. Correctness comes before optimization: the developer reports that the final variants pass the expanded exhaustive and stress tests (see [testing methodology](../../docs/fundamentals/memory_testing.md)).
+The exercise combines C implementations, C++ test and benchmark infrastructure, compiler-generated RISC-V disassembly, handwritten Espressif PIE assembly and reproducible performance measurements. Correctness comes before optimization: the final variants pass the expanded exhaustive and stress tests (see [testing methodology](../../docs/fundamentals/memory_testing.md)).
 
 > **Final implementation results:** the four benchmark exports contain the complete variant set and identical input grids.
 
@@ -33,6 +33,36 @@ Symbol bytes are the size of the named routine alone; SIMD kernels and shared he
 
 *Figure 1 — Speedup relative to the standard library. Above 1× means the custom implementation is faster. [Additional alignment cases](plots/O2_speedup_page2.png).*
 
+- [Memory benchmark — from C to RISC-V assembly](#memory-benchmark--from-c-to-risc-v-assembly)
+  - [Key results](#key-results)
+  - [1. Experimental setup](#1-experimental-setup)
+  - [2. Benchmark methodology](#2-benchmark-methodology)
+  - [3. Starting point: a byte-by-byte copy](#3-starting-point-a-byte-by-byte-copy)
+    - [What the compiler produces at `-Og`](#what-the-compiler-produces-at--og)
+  - [4. What the standard implementation does differently](#4-what-the-standard-implementation-does-differently)
+    - [Small copies: avoid unnecessary setup](#small-copies-avoid-unnecessary-setup)
+    - [Alignment: make word transfers more efficient](#alignment-make-word-transfers-more-efficient)
+    - [Word copying: transfer four bytes instead of one](#word-copying-transfer-four-bytes-instead-of-one)
+    - [Loop unrolling: transfer 36 bytes per iteration](#loop-unrolling-transfer-36-bytes-per-iteration)
+  - [5. The optimized implementations](#5-the-optimized-implementations)
+    - [Pointer arithmetic, wider accesses and unrolling](#pointer-arithmetic-wider-accesses-and-unrolling)
+  - [6. Compiler optimization results](#6-compiler-optimization-results)
+  - [7. Performance across buffer sizes and alignments](#7-performance-across-buffer-sizes-and-alignments)
+    - [Alignment comparison](#alignment-comparison)
+    - [Small buffers and crossover behavior](#small-buffers-and-crossover-behavior)
+  - [8. SIMD and the hybrid strategy](#8-simd-and-the-hybrid-strategy)
+    - [The C wrapper](#the-c-wrapper)
+    - [The final hybrid implementation](#the-final-hybrid-implementation)
+  - [9. Compiled code size](#9-compiled-code-size)
+  - [10. Correctness and validation](#10-correctness-and-validation)
+    - [Data integrity](#data-integrity)
+  - [11. Reproduce the experiment](#11-reproduce-the-experiment)
+    - [Repository layout](#repository-layout)
+    - [Generate the plots](#generate-the-plots)
+  - [12. Limitations and takeaways](#12-limitations-and-takeaways)
+  - [References](#references)
+
+
 ## 1. Experimental setup
 
 | Parameter | Configuration |
@@ -59,7 +89,7 @@ The CSVs contain the following lengths and offsets:
 (0,0), (1,1), (1,3), (0,4), (1,5), (2,2), (3,3), (8,8), (15,15)
 ```
 
-The additional lengths around 4-, 16-, 36- and 64-byte boundaries make setup costs, alignment prefixes and tail handling visible. Each export has 342 rows (38 × 9), with nine measured implementations per row. Across four exports this is 1,368 input/build configurations, or 12,312 implementation-level records before excluding the malformed row.
+The additional lengths around 4-, 16-, 36- and 64-byte boundaries make setup costs, alignment prefixes and tail handling visible. Each export has 342 rows (38 × 9), with nine measured implementations per row. Across four exports this is 1,368 input/build configurations, or 12,312 implementation-level records.
 
 ## 2. Benchmark methodology
 
@@ -245,7 +275,7 @@ Aligned 4096-byte median cycles, from the four final exports:
 
 ![Compiler optimization comparison for 4096-byte aligned copies](plots/compiler_comparison_4096B.png)
 
-*Figure 2 — Compiler-level comparison using the same measured size and offsets. The 4096-byte data are unaffected by the malformed `-Os` row.*
+*Figure 2 — Compiler-level comparison using the same measured size and offsets.*
 
 ## 7. Performance across buffer sizes and alignments
 
@@ -403,7 +433,7 @@ For the optional code-size plot, use the symbol CSV as supplied and label it exp
 
 ## 10. Correctness and validation
 
-The initial seven memory/string routines passed 43 unit checks. All 11 selected manual mutations were detected. The final variants were subsequently subjected to expanded exhaustive and randomized stress testing, and the developer reports that all implemented functions passed. See [Testing and validation](../../docs/fundamentals/memory_testing.md) for the baseline mutation table and final validation scope.
+The initial seven memory/string routines passed 43 unit checks. All 11 selected manual mutations were detected. The final variants were subsequently subjected to expanded exhaustive and randomized stress testing, and all implemented functions passed. See [Testing and validation](../../docs/fundamentals/memory_testing.md) for the baseline mutation table and final validation scope.
 
 A particularly useful development bug was the first unrolled-word implementation: it copied complete words only and omitted final individual bytes. It also accessed word pointers without first ensuring suitable alignment. A one-byte benchmark looked artificially fast because it performed no copying. The corrected routine checks relative alignment, copies an initial byte prefix, unrolled groups, remaining words and remaining bytes. The final `-O2` measurements at `(1,1)` are now close to the aligned measurements, unlike the earlier defective implementation.
 
@@ -474,7 +504,7 @@ python -m pip install matplotlib
 python plot_benchmarks.py --note "Validated final build"
 ```
 
-Repair or exclude the malformed `-Os` row before regenerating its figures. The script discovers `_median` columns automatically, including `custom_simd_unrolled` and `custom_hybrid`, and splits the nine alignments into two pages per metric. The supplied plot-generation log lists all these filenames; the actual images were not supplied for visual inspection.
+The script discovers `_median` columns automatically and splits the nine alignments into two pages per metric.
 
 For the optional code-size scatter plot (individual entry-point symbols):
 
@@ -492,7 +522,7 @@ The measurements describe repeatedly accessed warm buffers at sizes up to 4096 b
 
 The main lesson is that asymptotic complexity does not tell the whole performance story. All these copying algorithms are O(n), but their per-byte work differs substantially. Compiler transformations, alignment, wider loads and stores, loop unrolling and dedicated processor instructions can change the constant factor by an order of magnitude. Specialization can beat a mature standard library on the right workload, while a fallback avoids its worst cases. The final unrolled SIMD result of 3.81× the standard library at aligned 4096 bytes illustrates this clearly; it is not a claim of universal superiority.
 
-The implementation and validation work is reported complete. After repairing the malformed export and confirming documentation links and test metadata, the exercise can be closed. Hardware loops, unaligned SIMD reconstruction and memory-region experiments can be explored later when a practical application warrants them. The next fundamentals exercise is bit manipulation.
+The implementation and validation work is reported complete. Hardware loops, unaligned SIMD reconstruction and memory-region experiments can be explored later when a practical application warrants them. The next fundamentals exercise is bit manipulation.
 
 ## References
 

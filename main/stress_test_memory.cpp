@@ -393,6 +393,8 @@ void run_memory_stress_tests()
     bool memcpy_unrolled_byte_passed = stress_memcpy(lab_memcpy_unrolled_byte);
     bool memcpy_unrolled_word_passed = stress_memcpy(lab_memcpy_unrolled_word);
     bool memcpy_simd_passed = stress_memcpy(lab_memcpy_simd);
+    bool memcpy_simd_unrolled_passed = stress_memcpy(lab_memcpy_simd_unrolled);
+    bool memcpy_hybrid_passed = stress_memcpy(lab_memcpy_hybrid);
     bool memmove_passed = stress_memmove();
     bool memcmp_exhaustive_passed = stress_memcmp_exhaustive();
     bool memcmp_passed = stress_memcmp();
@@ -410,8 +412,8 @@ void run_memory_stress_tests()
     memcpy_unrolled_byte_passed = stress_memcpy_exhaustive(lab_memcpy_unrolled_byte);
     memcpy_unrolled_word_passed = stress_memcpy_exhaustive(lab_memcpy_unrolled_word);
     memcpy_simd_passed = stress_memcpy_exhaustive(lab_memcpy_simd);
-    bool memcpy_simd_unrolled_passed = stress_memcpy_exhaustive(lab_memcpy_simd_unrolled);
-    bool memcpy_hybrid_passed = stress_memcpy_exhaustive(lab_memcpy_hybrid);
+    memcpy_simd_unrolled_passed = stress_memcpy_exhaustive(lab_memcpy_simd_unrolled);
+    memcpy_hybrid_passed = stress_memcpy_exhaustive(lab_memcpy_hybrid);
 
     std::printf("\nOverall result for memcpy exhaustive tests: %s\n",
                 (memcpy_passed && memcpy_ptr_passed && memcpy_word_passed && memcpy_unrolled_byte_passed && memcpy_unrolled_word_passed && memcpy_simd_passed && memcpy_simd_unrolled_passed && memcpy_hybrid_passed)
