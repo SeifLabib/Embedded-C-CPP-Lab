@@ -30,6 +30,119 @@ extern "C"
     void *lab_memcpy(void *dest, const void *src, size_t n);
 
     /**
+     * @brief Copies n bytes from the memory area pointed to by src to the memory area pointed to by dest using pointer arithmetic. Manual implementation of memcpy.
+     * @param dest Pointer to the destination memory area.
+     * @param src Pointer to the source memory area.
+     * @param n Number of bytes to be copied.
+     * @return A pointer to the memory area pointed to by dest.
+     */
+    void *lab_memcpy_ptr(void *dest, const void *src, size_t n);
+
+    /**
+     * @brief Copies n bytes from the memory area pointed to by src to the memory area pointed to by dest using word-level copying. Manual implementation of memcpy.
+     * @param dest Pointer to the destination memory area.
+     * @param src Pointer to the source memory area.
+     * @param n Number of bytes to be copied.
+     * @return A pointer to the memory area pointed to by dest.
+     */
+    void *lab_memcpy_word(void *dest, const void *src, size_t n);
+
+    /**
+     * @brief Copies n bytes from the memory area pointed to by src to the memory area pointed to by dest using loop unrolling, byte-by-byte. Manual implementation of memcpy.
+     * @param dest Pointer to the destination memory area.
+     * @param src Pointer to the source memory area.
+     * @param n Number of bytes to be copied.
+     * @return A pointer to the memory area pointed to by dest.
+     */
+    void *lab_memcpy_unrolled_byte(void *dest, const void *src, size_t n);
+
+    /**
+     * @brief Copies n bytes from the memory area pointed to by src to the memory area pointed to by dest using loop unrolling, word-by-word. Manual implementation of memcpy.
+     * @param dest Pointer to the destination memory area.
+     * @param src Pointer to the source memory area.
+     * @param n Number of bytes to be copied.
+     * @return A pointer to the memory area pointed to by dest.
+     */
+    void *lab_memcpy_unrolled_word(void *dest, const void *src, size_t n);
+
+    /**
+     * @brief Copies n bytes using ESP32-P4 128-bit PIE SIMD instructions.
+     *
+     * Copies complete 16-byte blocks using SIMD instructions, with
+     * scalar copying for alignment prefixes and remaining bytes.
+     *
+     * @param dest Pointer to the destination memory area.
+     * @param src Pointer to the source memory area.
+     * @param n Number of bytes to copy.
+     * @return The original destination pointer.
+     *
+     * @pre Source and destination memory regions must not overlap.
+     * @pre Memory accessed by SIMD instructions must be PIE-compatible.
+     *
+     * @note Best performance is achieved when both addresses are
+     *       16-byte aligned and n is a multiple of 16.
+     * @note Equally misaligned addresses are aligned before SIMD copying.
+     *       Incompatible relative alignments use a scalar fallback.
+     *
+     * @warning Memory-region compatibility is not checked at runtime.
+     * @warning Intended for use in normal task context, not ISRs.
+     */
+    void *lab_memcpy_simd(void *dest, const void *src, size_t n);
+
+    /**
+     * @brief Copies n bytes using four-register unrolled PIE SIMD.
+     *
+     * Transfers 64 bytes per main loop iteration using four
+     * 128-bit vector registers, reducing loop-control overhead.
+     *
+     * @param dest Pointer to the destination memory area.
+     * @param src Pointer to the source memory area.
+     * @param n Number of bytes to copy.
+     * @return The original destination pointer.
+     *
+     * @pre Source and destination memory regions must not overlap.
+     * @pre Memory accessed by SIMD instructions must be PIE-compatible.
+     *
+     * @note Best performance is expected for large, 16-byte-aligned
+     *       buffers whose lengths are multiples of 64 bytes.
+     * @note Alignment prefixes and remaining bytes are handled
+     *       separately.
+     *
+     * @warning Memory-region compatibility is not checked at runtime.
+     * @warning Intended for use in normal task context, not ISRs.
+     */
+    void *lab_memcpy_simd_unrolled(
+        void *dest, const void *src, size_t n);
+
+    /**
+     * @brief Copies n bytes using an alignment-aware hybrid strategy.
+     *
+     * Combines ESP32-P4 PIE SIMD instructions with the standard
+     * library memcpy implementation.
+     *
+     * Uses standard memcpy when n is smaller than 16 bytes or
+     * when the addresses have incompatible relative alignment.
+     * Otherwise, aligns both pointers and copies complete
+     * 16-byte blocks using SIMD.
+     *
+     * @param dest Pointer to the destination memory area.
+     * @param src Pointer to the source memory area.
+     * @param n Number of bytes to copy.
+     * @return The original destination pointer.
+     *
+     * @pre Source and destination memory regions must not overlap.
+     * @pre Memory accessed by SIMD instructions must be PIE-compatible.
+     *
+     * @note Uses the single-register SIMD kernel.
+     * @note The 16-byte threshold determines SIMD eligibility,
+     *       not necessarily the optimal performance crossover.
+     *
+     * @warning Memory-region compatibility is not checked at runtime.
+     * @warning Intended for use in normal task context, not ISRs.
+     */
+    void *lab_memcpy_hybrid(void *dest, const void *src, size_t n);
+
+    /**
      * @brief Moves n bytes from the memory area pointed to by src to the memory area pointed to by dest. Manual implementation of memmove.
      * @param dest Pointer to the destination memory area.
      * @param src Pointer to the source memory area.
