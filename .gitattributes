@@ -15,3 +15,6 @@
 # C++ template implementation files
 *.ipp  linguist-language=C++ linguist-detectable=true
 *.tpp  linguist-language=C++ linguist-detectable=true
+
+# Existing generated assembly listings
+benchmarks/**/assembly/**/*.asm linguist-generated=true
