@@ -38,3 +38,7 @@ For aligned 4096-byte memory copies at `-O2`:
 - [C implementations](components/fundamentals/memory.c)
 - [SIMD assembly implementations](components/fundamentals/memory_simd.S)
 - [Raw benchmark measurements](benchmarks/memory/results/)
+
+## Exercise 02 — Bit Manipulation
+
+**Status:** Underway
