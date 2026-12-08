@@ -3,6 +3,7 @@ idf_component_register(SRCS
                         "test_memory.cpp"
                         "stress_test_memory.cpp"
                         "benchmark_memory.cpp"
+                        "test_bits.cpp"
                     INCLUDE_DIRS "."
                     REQUIRES fundamentals
                     PRIV_REQUIRES esp_hw_support)
