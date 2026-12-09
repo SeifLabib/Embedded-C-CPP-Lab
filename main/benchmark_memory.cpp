@@ -321,7 +321,7 @@ void run_memory_benchmarks()
                 cycles_per_byte_hybrid,
                 speedup_hybrid);
 
-            vTaskDelay(1000 / portTICK_PERIOD_MS);
+            vTaskDelay(1);
         }
     }
 }

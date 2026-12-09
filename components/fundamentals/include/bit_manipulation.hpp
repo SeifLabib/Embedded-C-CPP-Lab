@@ -144,22 +144,21 @@ namespace lab::bits
         constexpr T m1 = std::numeric_limits<T>::max() / 3; // 0x55555555...
         constexpr T m2 = std::numeric_limits<T>::max() / 5; // 0x33333333...
         constexpr T m3 = std::numeric_limits<T>::max() / 17; // 0x0F0F0F0F...
-        // Horizontal multiplier
-        constexpr T m4 = std::numeric_limits<T>::max() / 255; // 0x01010101...
 
         value -= (value >> 1) & m1;
         value = (value & m2) + ((value >> 2) & m2);
         value = (value + (value >> 4)) & m3;
-
-        // Sum byte counts and truncate to the original width
-        const T sum = static_cast<T>(value * m4);
         
         if constexpr (bits == 8)
         {
             return static_cast<unsigned int>(value);
         }else
         {
-            return static_cast<unsigned int>(sum >> horiz_mult_shift);
+            // Horizontal multiplier
+            constexpr T m4 = std::numeric_limits<T>::max() / 255; // 0x01010101...
+            // Sum byte counts and truncate to the original width
+            value = static_cast<T>(value * m4);
+            return static_cast<unsigned int>(value >> horiz_mult_shift);
         }
     }
 
