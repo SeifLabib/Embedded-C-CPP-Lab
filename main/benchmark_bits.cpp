@@ -44,12 +44,26 @@ struct PopcountVariant
 
 template <typename T>
 inline constexpr std::array<PopcountVariant<T>, 6>
-    popcount_variants = {{{"naive", popcount_naive<T>},
-                          {"shift", popcount_shift<T>},
-                          {"kernighan", popcount_kernighan<T>},
-                          {"lut", popcount_lut<T>},
-                          {"swar", popcount_swar<T>},
-                          {"builtin", popcount_builtin<T>}}};
+    popcount_variants = {{
+        {"naive", popcount_naive<T>},
+        {"shift", popcount_shift<T>},
+        {"kernighan", popcount_kernighan<T>},
+        {"lut", popcount_lut<T>},
+        {"swar", popcount_swar<T>},
+        {"builtin", popcount_builtin<T>}
+    }};
+
+template <>
+inline constexpr std::array<PopcountVariant<uint64_t>, 7>
+    popcount_variants<uint64_t> = {{
+        {"naive",      popcount_naive<uint64_t>},
+        {"shift",      popcount_shift<uint64_t>},
+        {"kernighan",  popcount_kernighan<uint64_t>},
+        {"lut",        popcount_lut<uint64_t>},
+        {"swar",       popcount_swar<uint64_t>},
+        {"builtin",    popcount_builtin<uint64_t>},
+        {"swar_split", popcount_swar_split}
+    }};
 
 // Minimal reference function for approximate reference for benchmarking overhead. NOT a valid population count implementation.
 template <typename T>

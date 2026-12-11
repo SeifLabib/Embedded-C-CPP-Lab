@@ -24,7 +24,14 @@ using namespace lab::bits;
 
 template <typename T>
 constexpr bool check_popcount(T value, unsigned int expected)
-{
+{   
+    if constexpr (std::is_same_v<T, uint64_t>)
+    {
+        if (popcount_swar_split(value) != expected)
+        {
+            return false;
+        }
+    }
     return popcount_naive(value) == expected &&
            popcount_shift(value) == expected &&
            popcount_kernighan(value) == expected &&

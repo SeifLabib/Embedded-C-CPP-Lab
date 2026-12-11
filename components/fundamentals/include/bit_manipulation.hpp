@@ -162,6 +162,18 @@ namespace lab::bits
         }
     }
 
+    constexpr unsigned int popcount_swar_split(uint64_t value)
+    {
+        const uint32_t low =
+            static_cast<uint32_t>(value);
+
+        const uint32_t high =
+            static_cast<uint32_t>(value >> 32);
+
+        return popcount_swar(low) +
+            popcount_swar(high);
+    }
+
     template <typename T>
     constexpr unsigned int popcount_builtin(T value)
     {
