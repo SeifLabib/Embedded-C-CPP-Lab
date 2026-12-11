@@ -41,4 +41,38 @@ For aligned 4096-byte memory copies at `-O2`:
 
 ## Exercise 02 — Bit Manipulation
 
-**Status:** Underway
+### Part 1 — Population Count
+
+**Status:** Completed benchmark investigation
+
+An exploration of generic C++ bit-manipulation algorithms, progressing from scalar loops to compile-time lookup tables, parallel bitwise arithmetic and architecture-aware optimization on the ESP32-P4.
+
+**Key results at `-O2`:**
+
+- 4.06× speedup over naive population count for 8-bit inputs.
+- 4.84× speedup for 16-bit inputs.
+- 5.70× speedup for 32-bit inputs using SWAR.
+- 14.51× speedup for 64-bit inputs using split SWAR.
+- 12.72% fewer cycles than the GCC builtin for 64-bit uniform-random inputs.
+- 9,824 benchmark measurements across four compiler optimization levels.
+
+**Engineering topics:**
+
+- Modern C++ templates, `constexpr` and compile-time type validation
+- Integer promotion and unsigned modular arithmetic
+- Compile-time lookup-table generation
+- SWAR — SIMD Within A Register
+- Input-dependent algorithmic complexity
+- RISC-V assembly and compiler strength reduction
+- Native register-width optimization
+- ROM dependencies and compiled code footprint
+- Exhaustive, randomized and adversarial validation
+
+![Population count performance](benchmarks/bits/popcount/plots/O2_uniform_random.png)
+
+### Documentation
+
+- [Detailed benchmark investigation](benchmarks/bits/popcount/README.md)
+- [Engineering decisions and design rationale](benchmarks/bits/popcount/DECISIONS.md)
+- [Raw benchmark measurements](benchmarks/bits/popcount/results/)
+- [Bit-manipulation implementation](components/fundamentals/include/bit_manipulation.hpp)
