@@ -126,8 +126,7 @@ void *lab_memcpy_unrolled_byte(void *dest, const void *src, size_t n)
     return dest;
 }
 
-void *lab_memcpy_unrolled_word(
-    void *dest, const void *src, size_t n)
+void *lab_memcpy_unrolled_word(void *dest, const void *src, size_t n)
 {
     unsigned char *d = (unsigned char *)dest;
     const unsigned char *s = (const unsigned char *)src;
@@ -185,10 +184,7 @@ void *lab_memcpy_unrolled_word(
     return dest;
 }
 
-extern void lab_simd_copy_blocks(
-    void *dest,
-    const void *src,
-    size_t blocks);
+extern void lab_simd_copy_blocks(void *dest, const void *src, size_t blocks);
 
 void *lab_memcpy_simd(void *dest, const void *src, size_t n)
 {
@@ -239,10 +235,7 @@ void *lab_memcpy_simd(void *dest, const void *src, size_t n)
     return dest;
 }
 
-extern void lab_simd_copy_blocks_unrolled(
-    void *dest,
-    const void *src,
-    size_t blocks);
+extern void lab_simd_copy_blocks_unrolled(void *dest, const void *src, size_t blocks);
 
 void *lab_memcpy_simd_unrolled(void *dest, const void *src, size_t n)
 {

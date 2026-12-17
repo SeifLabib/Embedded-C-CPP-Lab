@@ -11,10 +11,9 @@ namespace lab::bits
 {
     template <typename T>
     inline constexpr bool is_valid_bit_type_v =
-    std::is_integral_v<T> &&
-    std::is_unsigned_v<T> &&
-    !std::is_same_v<T, bool>;
-
+        std::is_integral_v<T> &&
+        std::is_unsigned_v<T> &&
+        !std::is_same_v<T, bool>;
 
     template <typename T>
     constexpr T set_bit(T value, unsigned int position)
@@ -145,7 +144,7 @@ namespace lab::bits
 
     template <typename T>
     constexpr unsigned int popcount_lut(T value)
-    {   
+    {
         static_assert(is_valid_bit_type_v<T>, "T must be an unsigned integral type excluding bool");
 
         unsigned int count = 0;
@@ -166,14 +165,14 @@ namespace lab::bits
         constexpr unsigned int bits = std::numeric_limits<T>::digits;
         constexpr unsigned int horiz_mult_shift = bits - 8;
 
-        constexpr T m1 = std::numeric_limits<T>::max() / 3; // 0x55555555...
-        constexpr T m2 = std::numeric_limits<T>::max() / 5; // 0x33333333...
+        constexpr T m1 = std::numeric_limits<T>::max() / 3;  // 0x55555555...
+        constexpr T m2 = std::numeric_limits<T>::max() / 5;  // 0x33333333...
         constexpr T m3 = std::numeric_limits<T>::max() / 17; // 0x0F0F0F0F...
 
         value -= (value >> 1) & m1;
         value = (value & m2) + ((value >> 2) & m2);
         value = (value + (value >> 4)) & m3;
-        
+
         if constexpr (bits == 8)
         {
             return static_cast<unsigned int>(value);
@@ -219,7 +218,6 @@ namespace lab::bits
             return __builtin_popcountll(static_cast<unsigned long long>(value));
         }
     }
-
 
     template <typename T>
     constexpr unsigned int clz_naive(T value)
@@ -602,14 +600,14 @@ namespace lab::bits
 
         for (uint8_t i = 0; i < 32; ++i)
         {
-            uint32_t index = ((static_cast<uint32_t>(1) << i) * constant) >> 27;
+            uint32_t index = ((uint32_t{1} << i) * constant) >> 27;
 
             if (test_bit(seen, index))
             {
                 return false; // Duplicate or out-of-bounds index
             }
 
-            set_bit(seen, index); // Mark this index as seen
+            seen = set_bit(seen, index); // Mark this index as seen
         }
         return true;
     }
