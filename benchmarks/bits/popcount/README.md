@@ -66,7 +66,7 @@ For uniform-random inputs at `-O2`, the fastest measured implementations are:
 | Timing | `esp_cpu_get_cycle_count()` |
 | Output | Minimum, median and maximum of per-sample average cycles/call |
 
-The settings above describe the benchmark design and established project configuration. The CSVs themselves do not contain the compiler command line, runtime clock, task affinity, seed or firmware commit; these should be recorded for exact reproducibility. Time conversions use the configured 360 MHz, not an independently measured clock. The current experiment does not use the ESP32-P4's dedicated 128-bit PIE SIMD instructions: SWAR operates in ordinary integer registers.
+The settings above describe the benchmark design and established project configuration.
 
 ## 2. Algorithms and mathematical foundations
 
@@ -82,7 +82,7 @@ Let `w` denote the number of value bits in the integer, `k` its population count
 | Builtin | Compiler-selected implementation | Target-dependent | Target-dependent |
 | Split SWAR | Two independent 32-bit reductions | No | Mask constants |
 
-For fixed integer types all algorithms have bounded runtime. Complexity descriptions such as O(w), O(k) and O(log w) for successive parallel reduction stages are meaningful when comparing increasing widths; they are not direct predictions of cycles on a particular CPU.
+For fixed integer types all algorithms have bounded runtime. Complexity descriptions such as O(w), O(k) and O(log w) for successive parallel reduction stages are meaningful when comparing increasing widths.
 
 ### 2.1 Naive fixed-width loop
 
@@ -483,7 +483,7 @@ These regions are based on the final controlled `-O2` datasets; near-ties are no
 
 ## 8. Compiler optimization comparison
 
-The comparison includes the same set of widths, algorithms and dataset keys across all four final CSVs. These data represent four builds; exact source commit and effective flags must be preserved to make a strictly controlled compiler-only claim.
+The comparison includes the same set of widths, algorithms and dataset keys across all four final CSVs.
 
 ![Optimization-level comparison](plots/compiler_comparison.png)
 
@@ -556,7 +556,7 @@ The comparison includes the same set of widths, algorithms and dataset keys acro
 | `-Os` | 57.79 | 67.99 | 55.82 | 0.85× |
 | `-O2` | 57.04 | 48.04 | 55.04 | 1.19× |
 
-The architecture-aware decomposition is only faster in the final `-O2` configuration. Relative to the generic version, it is about 6.72% slower at `-O0`, 16.93% slower at `-Og`, and 17.65% slower at `-Os`. The `-O2` disassembly confirms inlining and constant sharing; whether other flags retain function calls, duplicate constants or otherwise change scheduling requires their actual assembly. These explanations are hypotheses until inspected.
+The architecture-aware decomposition is only faster in the final `-O2` configuration. Relative to the generic version, it is about 6.72% slower at `-O0`, 16.93% slower at `-Og`, and 17.65% slower at `-Os`. The `-O2` disassembly confirms inlining and constant sharing; whether other flags retain function calls, duplicate constants or otherwise change scheduling requires their actual assembly.
 
 The mixed-workload winners are summarized below; baseline is excluded.
 
@@ -571,7 +571,7 @@ Complete curve, speedup and distribution plots for each flag: [`-O0`](plots/O0_c
 
 ## 9. Assembly investigation
 
-The following analysis uses the supplied `-O2` disassembly from the development builds immediately before the final combined benchmark exports. It explains observed code generation, not a claim that all four compiler configurations produce the same instructions. Retain the final ELF's disassembly to confirm that no relevant code changed.
+The following analysis uses the supplied `-O2` disassembly from the development builds immediately before the final combined benchmark exports. It explains observed code generation.
 
 ### 9.1 C++ templates and symbol names
 
@@ -609,7 +609,7 @@ The 16-bit wrapper also calls `__popcountsi2`; the 64-bit wrapper calls `__popco
 | `__popcountsi2` | `0x4FC0082C` | 32 bits |
 | `__popcountdi2` | `0x4FC00828` | 64 bits |
 
-The extra function call and stack operations are a plausible contributor to the difference between the builtin and manual SWAR. The ROM body has not been inspected, so its internal algorithm, instruction count and isolated execution time are unknown. In particular, do not claim that its 64-bit version splits into 32-bit halves based solely on the timing results.
+The extra function call and stack operations are a plausible contributor to the difference between the builtin and manual SWAR. The ROM body has not been inspected, so its internal algorithm, instruction count and isolated execution time are unknown.
 
 ### 9.3 16-bit SWAR: strength reduction and correct truncation
 
@@ -732,7 +732,7 @@ The result is an example of a useful architecture-aware abstraction: the C++ sou
 
 ## 10. Compiled footprint and storage
 
-The table below is transcribed from the supplied earlier `-O2` `nm -S -C --size-sort --radix=d` listing and the later split SWAR symbol measurement. It is deliberately qualified as reference evidence, not a new final-build size measurement. A fresh `nm` export is required before claiming that these sizes correspond exactly to the final benchmark ELF.
+The table below is transcribed from the supplied earlier `-O2` `nm -S -C --size-sort --radix=d` listing and the later split SWAR symbol measurement. It is deliberately qualified as reference evidence, not a new final-build size measurement.
 
 | Algorithm | 8-bit | 16-bit | 32-bit | 64-bit | Sum across supported widths |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -745,7 +745,7 @@ The table below is transcribed from the supplied earlier `-O2` `nm -S -C --size-
 | Split SWAR | — | — | — | 108 | 108 |
 | Baseline | 4 | 4 | 4 | 4 | 16 |
 
-All numbers are bytes of individual function symbols. The LUT additionally occupies a single 256-byte shared table (`lab::bits::popcount_table`), giving a nominal 414 bytes for its four function symbols plus the table. If only the 8-bit LUT is required, its 16-byte function plus 256-byte table is nominally 272 bytes, not 16. If the table is already shared by other code, the incremental cost can be smaller. The original `nm` listing contains four 48-byte six-entry benchmark registries and static datasets of 256, 512, 1,024 and 2,048 bytes; these are benchmark infrastructure, not algorithm footprints. The final 64-bit registry adds another entry, but its actual emitted size should be measured rather than assumed.
+All numbers are bytes of individual function symbols. The LUT additionally occupies a single 256-byte shared table (`lab::bits::popcount_table`), giving a nominal 414 bytes for its four function symbols plus the table. If only the 8-bit LUT is required, its 16-byte function plus 256-byte table is nominally 272 bytes, not 16. If the table is already shared by other code, the incremental cost can be smaller. The original `nm` listing contains four 48-byte six-entry benchmark registries and static datasets of 256, 512, 1,024 and 2,048 bytes; these are benchmark infrastructure, not algorithm footprints. The final 64-bit registry adds another entry.
 
 ![Provisional code-size and performance trade-off](plots/O2_code_size.png)
 
@@ -753,28 +753,27 @@ All numbers are bytes of individual function symbols. The LUT additionally occup
 
 The builtin is attractive for application flash footprint because it delegates to existing ROM code. SWAR avoids memory table lookups and external calls, but has a larger function body. Split SWAR improves both cycle count and symbol size relative to generic 64-bit SWAR in the observed `-O2` experiment. Kernighan is compact and can be advantageous on very sparse inputs. These are different trade-offs, and the choice depends on workload, available memory and execution constraints.
 
-Symbol sizes exclude linker padding, shared dependencies, stack consumption, relocation effects, inlined copies elsewhere and total firmware overhead. They are not interchangeable with incremental flash usage or RAM consumption. Use the ELF map file and section-size reports to investigate those questions. No code-size measurements are supplied for `-O0`, `-Og` or `-Os`, so this document does not claim which flag minimizes actual firmware size.
+Symbol sizes exclude linker padding, shared dependencies, stack consumption, relocation effects, inlined copies elsewhere and total firmware overhead. They are not interchangeable with incremental flash usage or RAM consumption.
 
 ## 11. Reproducing the experiment
 
 ### 11.1 Repository layout
 
-Place these files in the existing benchmark module (paths follow the lab structure):
+Lab structure:
 
 ```text
 benchmarks/bits/popcount/
 ├── README.md
 ├── DECISIONS.md
 ├── plot_benchmarks.py
-├── code_sizes_O2_reference.csv     # qualified earlier symbol sizes
-├── code_sizes_O2.txt               # retain original listing; refresh for final build
+├── code_sizes_O2.csv
 ├── results/
 │   ├── popcount_O0_360MHz.csv
 │   ├── popcount_Og_360MHz.csv
 │   ├── popcount_Os_360MHz.csv
 │   └── popcount_O2_360MHz.csv
 ├── assembly/
-│   └── O2/                        # relevant symbol listings
+│   └── O2/                      
 └── plots/
 ```
 
@@ -782,14 +781,14 @@ The uploaded final `-O2` file was named `popcount_O2_360MHz(2).csv`; store it un
 
 ### 11.2 Build, test and collect the CSV
 
-Select the desired optimization level in ESP-IDF's compiler options. Keep the source, configured CPU frequency, affinity, input generation seed, sample counts and benchmark logic the same. Inspect `build/compile_commands.json` for the effective flags rather than relying on a menu label. Record the ESP-IDF and compiler versions and the Git commit for each run.
+Select the desired optimization level in ESP-IDF's compiler options. Keep the source, configured CPU frequency, affinity, input generation seed, sample counts and benchmark logic the same. Inspect `build/compile_commands.json` for the effective flags rather than relying on a menu label. 
 
 ```powershell
 idf.py build
 idf.py flash monitor
 ```
 
-Run the validation suite before benchmarking; propagate failure to prevent collection of invalid benchmark data. Copy only the CSV header and data lines to the corresponding result file, retaining the four baseline entries. Confirm that each export has 2,456 data rows. Do not mix measurements from different builds into a final CSV. Keep intermediate experiments in Git history if needed.
+Run the validation suite before benchmarking; propagate failure to prevent collection of invalid benchmark data.
 
 ### 11.3 Export code sizes and assembly
 
@@ -808,7 +807,7 @@ To confirm ROM addresses without requiring symbol sizes:
 riscv32-esp-elf-nm $elf | Select-String '__popcount(si|di)2'
 ```
 
-To export the actual application functions (replace `O2` in the path if appropriate):
+To export the actual application functions:
 
 ```powershell
 $outputDir = 'benchmarks/bits/popcount/assembly/O2'
@@ -875,7 +874,7 @@ The `--run FLAG=PATH` override is useful for examining a final file before renam
 
 The experiment measures repeated, warmed, indirect function calls over small datasets on one board. It includes harness cost and cannot establish isolated instruction latency, cold-cache timing, hard real-time worst-case execution time or performance when the routines are inlined into a larger DSP pipeline. The same value is repeated in low/high datasets, which may affect branch and memory behavior. Random-exact inputs are a finite seeded sample; the CSV stores timing summaries, not the inputs or individual sample values. Variation between builds may include linker placement, memory state and harness changes. No statistical claim of significance follows from differences of hundredths of a cycle.
 
-The supplied assembly explains specific `-O2` transformations, not all other compiler flags. The ROM routines are identified by call targets, but their instructions remain unknown. Code-size evidence predates the final combined-run CSVs and must be refreshed for a definitive same-build footprint comparison. Final test logs, compiler version and firmware commit should be kept with the measurements; structural validity of the CSV does not prove correctness of every function.
+The supplied assembly explains specific `-O2` transformations, not all other compiler flags. The ROM routines are identified by call targets, but their instructions remain unknown. Code-size evidence predates the final combined-run CSVs and must be refreshed for a definitive same-build footprint comparison.
 
 The most useful conclusions are:
 
